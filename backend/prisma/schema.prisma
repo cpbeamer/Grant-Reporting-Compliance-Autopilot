@@ -1,0 +1,256 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  domain    String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users  User[]
+  grants Grant[]
+
+  @@map("organizations")
+}
+
+enum UserRole {
+  GRANT_MANAGER
+  PROGRAM_OWNER
+  FINANCE_LEAD
+  AUDITOR
+}
+
+model User {
+  id             String   @id @default(cuid())
+  email          String   @unique
+  passwordHash   String
+  firstName      String
+  lastName       String
+  role           UserRole
+  organizationId String
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  auditLogs    AuditLog[]
+
+  @@map("users")
+}
+
+model Grant {
+  id             String   @id @default(cuid())
+  name           String
+  agency         String
+  awardNumber    String?
+  awardAmount    Decimal?
+  startDate      DateTime?
+  endDate        DateTime?
+  organizationId String
+  nofoDocumentId String?
+  status         String   @default("active")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id])
+  requirements Requirement[]
+  deliverables Deliverable[]
+  evidences    Evidence[]
+  filings      Filing[]
+  budgetData   BudgetData[]
+
+  @@map("grants")
+}
+
+enum RequirementType {
+  DELIVERABLE
+  BUDGET_RULE
+  NARRATIVE
+  KPI_METRIC
+}
+
+enum RequirementStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  OVERDUE
+}
+
+model Requirement {
+  id          String            @id @default(cuid())
+  grantId     String
+  type        RequirementType
+  title       String
+  description String?
+  dueDate     DateTime?
+  recurrence  String?
+  inputs      Json?
+  status      RequirementStatus @default(PENDING)
+  parentId    String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  grant        Grant         @relation(fields: [grantId], references: [id])
+  parent       Requirement?  @relation("RequirementHierarchy", fields: [parentId], references: [id])
+  children     Requirement[] @relation("RequirementHierarchy")
+  deliverables Deliverable[]
+
+  @@map("requirements")
+}
+
+enum DeliverableStatus {
+  NOT_STARTED
+  DRAFT
+  REVIEW
+  COMPLETED
+  SUBMITTED
+}
+
+model Deliverable {
+  id            String            @id @default(cuid())
+  grantId       String
+  requirementId String?
+  title         String
+  description   String?
+  dueDate       DateTime
+  format        String?
+  status        DeliverableStatus @default(NOT_STARTED)
+  draftContent  String?
+  finalContent  String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  grant       Grant        @relation(fields: [grantId], references: [id])
+  requirement Requirement? @relation(fields: [requirementId], references: [id])
+  evidences   Evidence[]
+  filings     Filing[]
+
+  @@map("deliverables")
+}
+
+enum EvidenceStatus {
+  REQUESTED
+  UPLOADED
+  APPROVED
+  REJECTED
+}
+
+model Evidence {
+  id             String        @id @default(cuid())
+  grantId        String
+  deliverableId  String?
+  title          String
+  description    String?
+  fileName       String?
+  filePath       String?
+  fileSize       Int?
+  mimeType       String?
+  status         EvidenceStatus @default(REQUESTED)
+  requestedDate  DateTime      @default(now())
+  uploadedDate   DateTime?
+  requestedBy    String?
+  uploadedBy     String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  grant       Grant        @relation(fields: [grantId], references: [id])
+  deliverable Deliverable? @relation(fields: [deliverableId], references: [id])
+
+  @@map("evidences")
+}
+
+enum FilingStatus {
+  DRAFT
+  READY
+  SUBMITTED
+  ACCEPTED
+  REJECTED
+}
+
+model Filing {
+  id             String      @id @default(cuid())
+  grantId        String
+  deliverableId  String?
+  title          String
+  description    String?
+  portal         String?
+  submissionId   String?
+  status         FilingStatus @default(DRAFT)
+  artifactIds    String[]
+  submittedDate  DateTime?
+  responseData   Json?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  grant       Grant        @relation(fields: [grantId], references: [id])
+  deliverable Deliverable? @relation(fields: [deliverableId], references: [id])
+
+  @@map("filings")
+}
+
+model BudgetData {
+  id            String   @id @default(cuid())
+  grantId       String
+  category      String
+  budgetAmount  Decimal
+  spentAmount   Decimal  @default(0)
+  encumbered    Decimal  @default(0)
+  dateRange     String?
+  lastUpdated   DateTime @default(now())
+  erpSource     String?
+  erpRecordId   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  grant Grant @relation(fields: [grantId], references: [id])
+
+  @@map("budget_data")
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  UPLOAD
+  DOWNLOAD
+  SUBMIT
+  APPROVE
+  REJECT
+}
+
+model AuditLog {
+  id        String      @id @default(cuid())
+  userId    String?
+  action    AuditAction
+  resource  String
+  resourceId String?
+  details   Json?
+  ipAddress String?
+  userAgent String?
+  timestamp DateTime    @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@map("audit_logs")
+}
+
+model NofoDocument {
+  id           String   @id @default(cuid())
+  fileName     String
+  filePath     String
+  fileSize     Int
+  mimeType     String
+  parsedData   Json?
+  parseStatus  String   @default("pending")
+  uploadedDate DateTime @default(now())
+  parsedDate   DateTime?
+
+  @@map("nofo_documents")
+}
